@@ -104,7 +104,13 @@ def procesar():
     except Exception as e:
         return jsonify({'error': f'Error procesando archivos: {str(e)}'}), 500
 
-
 if __name__ == '__main__':
-    port = int(os.environ.get('PORT', 5000))
-    app.run(host='0.0.0.0', port=port)
+    app.run(host='0.0.0.0', port=8080)
+```
+
+Y después en Railway → tu servicio → **Variables** → agregá:
+- `PORT` = `8080`
+
+Y en Railway → tu servicio → **Settings** → buscá **"Start Command"** y escribí ahí directamente:
+```
+gunicorn app:app --bind 0.0.0.0:8080
