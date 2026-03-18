@@ -6,10 +6,9 @@ import zipfile
 import re
 import os
 import io
-import tempfile
 
 app = Flask(__name__)
-app.config['MAX_CONTENT_LENGTH'] = 50 * 1024 * 1024  # 50MB máximo
+app.config['MAX_CONTENT_LENGTH'] = 50 * 1024 * 1024
 
 @app.route('/')
 def index():
@@ -24,93 +23,79 @@ def procesar():
     excel_file = request.files['excel']
 
     if pdf_file.filename == '' or excel_file.filename == '':
-        return jsonify({'error': 'Seleccioná ambos archivos'}), 400
+        return jsonify({'error': 'Selecciona ambos archivos'}), 400
 
     try:
-        with tempfile.TemporaryDirectory() as tmpdir:
-            pdf_path = os.path.join(tmpdir, 'retenciones.pdf')
-            excel_path = os.path.join(tmpdir, 'query.xlsx')
-            pdf_file.save(pdf_path)
-            excel_file.save(excel_path)
+        pdf_bytes = pdf_file.read()
+        excel_bytes = excel_file.read()
 
-            # Leer Excel
-            wb = openpyxl.load_workbook(excel_path)
-            ws = wb.active
-            rows = []
-            for row in ws.iter_rows(min_row=2, values_only=True):
-                if len(row) < 3:
+        wb = openpyxl.load_workbook(io.BytesIO(excel_bytes))
+        ws = wb.active
+        rows = []
+        for row in ws.iter_rows(min_row=2, values_only=True):
+            if len(row) < 3:
+                continue
+            nombre, factura, observacion = row[0], row[1], row[2]
+            if nombre and factura and observacion and str(factura).strip() != '#N/A':
+                rows.append({
+                    'nombre': str(nombre).strip(),
+                    'factura': str(factura).strip(),
+                    'output_name': str(observacion).strip().upper()
+                })
+
+        if not rows:
+            return jsonify({'error': 'El Excel no tiene datos validos'}), 400
+
+        page_texts = {}
+        with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
+            for i, page in enumerate(pdf.pages):
+                page_texts[i] = page.extract_text() or ''
+
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+
+        def normalize_factura(f):
+            f = str(f).strip().upper()
+            f = re.sub(r'/\d+$', '', f)
+            return f
+
+        def page_matches(text, factura_base):
+            return bool(re.search(re.escape(factura_base), text, re.IGNORECASE))
+
+        zip_buffer = io.BytesIO()
+        generados = set()
+
+        with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zf:
+            for row in rows:
+                factura_base = normalize_factura(row['factura'])
+                output_name = row['output_name'] + '.pdf'
+
+                if output_name in generados:
                     continue
-                nombre, factura, observacion = row[0], row[1], row[2]
-                if nombre and factura and observacion and str(factura).strip() != '#N/A':
-                    rows.append({
-                        'nombre': str(nombre).strip(),
-                        'factura': str(factura).strip(),
-                        'output_name': str(observacion).strip().upper()
-                    })
 
-            if not rows:
-                return jsonify({'error': 'El Excel no tiene datos válidos'}), 400
+                matching_pages = [
+                    idx for idx, text in page_texts.items()
+                    if page_matches(text, factura_base)
+                ]
 
-            # Leer páginas del PDF
-            page_texts = {}
-            with pdfplumber.open(pdf_path) as pdf:
-                for i, page in enumerate(pdf.pages):
-                    page_texts[i] = page.extract_text() or ''
+                if matching_pages:
+                    writer = PdfWriter()
+                    for idx in sorted(matching_pages):
+                        writer.add_page(reader.pages[idx])
+                    pdf_out = io.BytesIO()
+                    writer.write(pdf_out)
+                    zf.writestr(output_name, pdf_out.getvalue())
+                    generados.add(output_name)
 
-            reader = PdfReader(pdf_path)
-
-            def normalize_factura(f):
-                f = str(f).strip().upper()
-                f = re.sub(r'/\d+$', '', f)
-                return f
-
-            def page_matches(text, factura_base):
-                return bool(re.search(re.escape(factura_base), text, re.IGNORECASE))
-
-            zip_buffer = io.BytesIO()
-            generados = []
-
-            with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zf:
-                for row in rows:
-                    factura_base = normalize_factura(row['factura'])
-                    output_name = row['output_name'] + '.pdf'
-
-                    if output_name in [g['archivo'] for g in generados]:
-                        continue
-
-                    matching_pages = [
-                        idx for idx, text in page_texts.items()
-                        if page_matches(text, factura_base)
-                    ]
-
-                    if matching_pages:
-                        writer = PdfWriter()
-                        for idx in sorted(matching_pages):
-                            writer.add_page(reader.pages[idx])
-
-                        pdf_bytes = io.BytesIO()
-                        writer.write(pdf_bytes)
-                        zf.writestr(output_name, pdf_bytes.getvalue())
-                        generados.append({'nombre': row['nombre'], 'archivo': output_name})
-
-            zip_buffer.seek(0)
-            return send_file(
-                zip_buffer,
-                mimetype='application/zip',
-                as_attachment=True,
-                download_name='retenciones.zip'
-            )
+        zip_buffer.seek(0)
+        return send_file(
+            zip_buffer,
+            mimetype='application/zip',
+            as_attachment=True,
+            download_name='retenciones.zip'
+        )
 
     except Exception as e:
-        return jsonify({'error': f'Error procesando archivos: {str(e)}'}), 500
+        return jsonify({'error': str(e)}), 500
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=8080)
-```
-
-Y después en Railway → tu servicio → **Variables** → agregá:
-- `PORT` = `8080`
-
-Y en Railway → tu servicio → **Settings** → buscá **"Start Command"** y escribí ahí directamente:
-```
-gunicorn app:app --bind 0.0.0.0:8080
