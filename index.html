@@ -9,7 +9,7 @@
 
         body {
             font-family: 'Segoe UI', sans-serif;
-            background: #f0f2f5;
+            background: #1a1a1a;
             min-height: 100vh;
             display: flex;
             align-items: center;
@@ -18,9 +18,9 @@
         }
 
         .card {
-            background: white;
+            background: #2c2c2c;
             border-radius: 16px;
-            box-shadow: 0 4px 24px rgba(0,0,0,0.1);
+            box-shadow: 0 4px 24px rgba(0,0,0,0.4);
             padding: 40px;
             width: 100%;
             max-width: 520px;
@@ -33,19 +33,19 @@
 
         .logo h1 {
             font-size: 22px;
-            color: #1a1a2e;
+            color: #f0f0f0;
             font-weight: 700;
         }
 
         .logo p {
-            color: #666;
+            color: #999;
             font-size: 13px;
             margin-top: 4px;
         }
 
         .divider {
             border: none;
-            border-top: 1px solid #eee;
+            border-top: 1px solid #444;
             margin: 0 0 28px;
         }
 
@@ -57,24 +57,24 @@
             display: block;
             font-size: 13px;
             font-weight: 600;
-            color: #333;
+            color: #ccc;
             margin-bottom: 8px;
         }
 
         .file-drop {
-            border: 2px dashed #d0d5dd;
+            border: 2px dashed #555;
             border-radius: 10px;
             padding: 20px;
             text-align: center;
             cursor: pointer;
             transition: all 0.2s;
             position: relative;
-            background: #fafafa;
+            background: #333;
         }
 
         .file-drop:hover, .file-drop.active {
             border-color: #4f46e5;
-            background: #f5f3ff;
+            background: #2a2a3e;
         }
 
         .file-drop input[type="file"] {
@@ -93,17 +93,17 @@
 
         .file-drop .label {
             font-size: 13px;
-            color: #555;
+            color: #aaa;
         }
 
         .file-drop .label span {
-            color: #4f46e5;
+            color: #7c75f0;
             font-weight: 600;
         }
 
         .file-drop .filename {
             font-size: 12px;
-            color: #4f46e5;
+            color: #7c75f0;
             font-weight: 600;
             margin-top: 6px;
             display: none;
@@ -124,7 +124,7 @@
         }
 
         .btn:hover { background: #4338ca; }
-        .btn:disabled { background: #a5b4fc; cursor: not-allowed; }
+        .btn:disabled { background: #3a3a5c; color: #888; cursor: not-allowed; }
 
         .status {
             margin-top: 18px;
@@ -135,24 +135,34 @@
         }
 
         .status.loading {
-            background: #eff6ff;
-            color: #1d4ed8;
-            display: flex;
+            background: #1e2a3a;
+            color: #60a5fa;
+            display: none;
             align-items: center;
             gap: 10px;
         }
 
+        .status.loading.visible {
+            display: flex;
+        }
+
         .status.error {
-            background: #fef2f2;
-            color: #dc2626;
+            background: #3a1a1a;
+            color: #f87171;
+            display: block;
+        }
+
+        .status.success {
+            background: #1a3a2a;
+            color: #4ade80;
             display: block;
         }
 
         .spinner {
             width: 18px;
             height: 18px;
-            border: 2px solid #bfdbfe;
-            border-top-color: #1d4ed8;
+            border: 2px solid #1e3a5a;
+            border-top-color: #60a5fa;
             border-radius: 50%;
             animation: spin 0.7s linear infinite;
             flex-shrink: 0;
@@ -161,23 +171,22 @@
         @keyframes spin { to { transform: rotate(360deg); } }
 
         .instrucciones {
-            background: #f8fafc;
+            background: #333;
             border-radius: 8px;
             padding: 14px 16px;
             margin-bottom: 24px;
             font-size: 12px;
-            color: #555;
+            color: #aaa;
             line-height: 1.7;
         }
 
-        .instrucciones strong { color: #333; }
+        .instrucciones strong { color: #ddd; }
     </style>
 </head>
 <body>
     <div class="card">
         <div class="logo">
             <h1>📄 Separador de Retenciones</h1>
-            <p>Universidad de Palermo — Tesorería</p>
         </div>
         <hr class="divider">
 
@@ -190,7 +199,7 @@
 
         <form id="form">
             <div class="field">
-                <label>📥 PDF de retenciones</label>
+                <label>📥 PDF</label>
                 <div class="file-drop" id="drop-pdf">
                     <input type="file" name="pdf" id="input-pdf" accept=".pdf">
                     <div class="icon">📄</div>
@@ -200,7 +209,7 @@
             </div>
 
             <div class="field">
-                <label>📊 Excel con la query</label>
+                <label>📊 Base Query</label>
                 <div class="file-drop" id="drop-excel">
                     <input type="file" name="excel" id="input-excel" accept=".xlsx,.xls">
                     <div class="icon">📊</div>
@@ -217,6 +226,7 @@
             <span>Procesando retenciones, esperá un momento...</span>
         </div>
         <div class="status error" id="status-error"></div>
+        <div class="status success" id="status-success"></div>
     </div>
 
     <script>
@@ -251,10 +261,13 @@
             const btn = document.getElementById('btn');
             const loading = document.getElementById('status-loading');
             const errorEl = document.getElementById('status-error');
+            const successEl = document.getElementById('status-success');
 
             btn.disabled = true;
-            loading.style.display = 'flex';
+            btn.textContent = '⏳ Procesando...';
+            loading.classList.add('visible');
             errorEl.style.display = 'none';
+            successEl.style.display = 'none';
 
             const formData = new FormData();
             formData.append('pdf', pdf);
@@ -279,11 +292,15 @@
                 a.click();
                 URL.revokeObjectURL(url);
 
+                successEl.textContent = '✓ ZIP descargado correctamente.';
+                successEl.style.display = 'block';
+
             } catch (err) {
                 showError('Error: ' + err.message);
             } finally {
                 btn.disabled = false;
-                loading.style.display = 'none';
+                btn.textContent = '⚙️ Procesar y descargar ZIP';
+                loading.classList.remove('visible');
             }
         });
 
