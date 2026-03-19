@@ -1,6 +1,5 @@
 from flask import Flask, request, render_template, send_file, jsonify
 from pypdf import PdfReader, PdfWriter
-import pdfplumber
 import openpyxl
 import zipfile
 import re
@@ -34,6 +33,7 @@ def procesar():
             pdf_file.save(pdf_path)
             excel_file.save(excel_path)
 
+            # Leer Excel
             wb = openpyxl.load_workbook(excel_path)
             ws = wb.active
             rows = []
@@ -48,15 +48,17 @@ def procesar():
                         'output_name': str(observacion).strip().upper()
                     })
             wb.close()
+            del wb
             gc.collect()
 
             if not rows:
                 return jsonify({'error': 'El Excel no tiene datos validos'}), 400
 
+            # Extraer texto con pypdf (mucho mas liviano que pdfplumber)
+            reader = PdfReader(pdf_path)
             page_texts = {}
-            with pdfplumber.open(pdf_path) as pdf:
-                for i, page in enumerate(pdf.pages):
-                    page_texts[i] = page.extract_text() or ''
+            for i, page in enumerate(reader.pages):
+                page_texts[i] = page.extract_text() or ''
             gc.collect()
 
             def normalize_factura(f):
@@ -71,7 +73,6 @@ def procesar():
             generados = set()
 
             with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zf:
-                reader = PdfReader(pdf_path)
                 for row in rows:
                     factura_base = normalize_factura(row['factura'])
                     output_name = row['output_name'] + '.pdf'
@@ -93,6 +94,7 @@ def procesar():
                         zf.writestr(output_name, pdf_out.getvalue())
                         generados.add(output_name)
                         pdf_out.close()
+                        del writer
                         gc.collect()
 
             with open(zip_path, 'rb') as f:
