@@ -6,6 +6,8 @@ import zipfile
 import re
 import os
 import io
+import tempfile
+import gc
 
 app = Flask(__name__)
 app.config['MAX_CONTENT_LENGTH'] = 50 * 1024 * 1024
@@ -26,73 +28,82 @@ def procesar():
         return jsonify({'error': 'Selecciona ambos archivos'}), 400
 
     try:
-        pdf_bytes = pdf_file.read()
-        excel_bytes = excel_file.read()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pdf_path = os.path.join(tmpdir, 'retenciones.pdf')
+            excel_path = os.path.join(tmpdir, 'query.xlsx')
+            pdf_file.save(pdf_path)
+            excel_file.save(excel_path)
 
-        wb = openpyxl.load_workbook(io.BytesIO(excel_bytes))
-        ws = wb.active
-        rows = []
-        for row in ws.iter_rows(min_row=2, values_only=True):
-            if len(row) < 3:
-                continue
-            nombre, factura, observacion = row[0], row[1], row[2]
-            if nombre and factura and observacion and str(factura).strip() != '#N/A':
-                rows.append({
-                    'nombre': str(nombre).strip(),
-                    'factura': str(factura).strip(),
-                    'output_name': str(observacion).strip().upper()
-                })
-
-        if not rows:
-            return jsonify({'error': 'El Excel no tiene datos validos'}), 400
-
-        page_texts = {}
-        with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
-            for i, page in enumerate(pdf.pages):
-                page_texts[i] = page.extract_text() or ''
-
-        reader = PdfReader(io.BytesIO(pdf_bytes))
-
-        def normalize_factura(f):
-            f = str(f).strip().upper()
-            f = re.sub(r'/\d+$', '', f)
-            return f
-
-        def page_matches(text, factura_base):
-            return bool(re.search(re.escape(factura_base), text, re.IGNORECASE))
-
-        zip_buffer = io.BytesIO()
-        generados = set()
-
-        with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zf:
-            for row in rows:
-                factura_base = normalize_factura(row['factura'])
-                output_name = row['output_name'] + '.pdf'
-
-                if output_name in generados:
+            wb = openpyxl.load_workbook(excel_path)
+            ws = wb.active
+            rows = []
+            for row in ws.iter_rows(min_row=2, values_only=True):
+                if len(row) < 3:
                     continue
+                nombre, factura, observacion = row[0], row[1], row[2]
+                if nombre and factura and observacion and str(factura).strip() != '#N/A':
+                    rows.append({
+                        'nombre': str(nombre).strip(),
+                        'factura': str(factura).strip(),
+                        'output_name': str(observacion).strip().upper()
+                    })
+            wb.close()
+            gc.collect()
 
-                matching_pages = [
-                    idx for idx, text in page_texts.items()
-                    if page_matches(text, factura_base)
-                ]
+            if not rows:
+                return jsonify({'error': 'El Excel no tiene datos validos'}), 400
 
-                if matching_pages:
-                    writer = PdfWriter()
-                    for idx in sorted(matching_pages):
-                        writer.add_page(reader.pages[idx])
-                    pdf_out = io.BytesIO()
-                    writer.write(pdf_out)
-                    zf.writestr(output_name, pdf_out.getvalue())
-                    generados.add(output_name)
+            page_texts = {}
+            with pdfplumber.open(pdf_path) as pdf:
+                for i, page in enumerate(pdf.pages):
+                    page_texts[i] = page.extract_text() or ''
+            gc.collect()
 
-        zip_buffer.seek(0)
-        return send_file(
-            zip_buffer,
-            mimetype='application/zip',
-            as_attachment=True,
-            download_name='retenciones.zip'
-        )
+            def normalize_factura(f):
+                f = str(f).strip().upper()
+                f = re.sub(r'/\d+$', '', f)
+                return f
+
+            def page_matches(text, factura_base):
+                return bool(re.search(re.escape(factura_base), text, re.IGNORECASE))
+
+            zip_path = os.path.join(tmpdir, 'retenciones.zip')
+            generados = set()
+
+            with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zf:
+                reader = PdfReader(pdf_path)
+                for row in rows:
+                    factura_base = normalize_factura(row['factura'])
+                    output_name = row['output_name'] + '.pdf'
+
+                    if output_name in generados:
+                        continue
+
+                    matching_pages = [
+                        idx for idx, text in page_texts.items()
+                        if page_matches(text, factura_base)
+                    ]
+
+                    if matching_pages:
+                        writer = PdfWriter()
+                        for idx in sorted(matching_pages):
+                            writer.add_page(reader.pages[idx])
+                        pdf_out = io.BytesIO()
+                        writer.write(pdf_out)
+                        zf.writestr(output_name, pdf_out.getvalue())
+                        generados.add(output_name)
+                        pdf_out.close()
+                        gc.collect()
+
+            with open(zip_path, 'rb') as f:
+                zip_data = f.read()
+
+            return send_file(
+                io.BytesIO(zip_data),
+                mimetype='application/zip',
+                as_attachment=True,
+                download_name='retenciones.zip'
+            )
 
     except Exception as e:
         return jsonify({'error': str(e)}), 500
