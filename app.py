@@ -58,11 +58,23 @@ def procesar():
             reader = PdfReader(pdf_path)
             page_texts = {}
             for i, page in enumerate(reader.pages):
-                page_texts[i] = page.extract_text() or ''
+                try:
+                    page_texts[i] = page.extract_text() or ''
+                except Exception:
+                    page_texts[i] = ''
             gc.collect()
 
             def normalize_factura(f):
-                f = str(f).strip().upper()
+                # Si es un numero flotante (ej: 3400.0), convertir a entero primero
+                try:
+                    f_float = float(str(f).strip())
+                    if f_float == int(f_float):
+                        f = str(int(f_float))
+                    else:
+                        f = str(f).strip()
+                except (ValueError, TypeError):
+                    f = str(f).strip()
+                f = f.upper()
                 f = re.sub(r'/\d+$', '', f)
                 return f
 
