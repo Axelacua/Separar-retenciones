@@ -7,6 +7,7 @@ import os
 import io
 import tempfile
 import gc
+import traceback
 
 app = Flask(__name__)
 app.config['MAX_CONTENT_LENGTH'] = 50 * 1024 * 1024
@@ -120,7 +121,9 @@ def procesar():
             )
 
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        tb = traceback.format_exc()
+        print(tb)
+        return jsonify({'error': str(e) or tb}), 500
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=8080)
