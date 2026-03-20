@@ -10,11 +10,13 @@ import gc
 import traceback
 
 app = Flask(__name__)
-app.config['MAX_CONTENT_LENGTH'] = 50 * 1024 * 1024
+app.config['MAX_CONTENT_LENGTH'] = 30 * 1024 * 1024
+
 
 @app.route('/')
 def index():
     return render_template('index.html')
+
 
 @app.route('/procesar', methods=['POST'])
 def procesar():
@@ -34,8 +36,12 @@ def procesar():
             pdf_file.save(pdf_path)
             excel_file.save(excel_path)
 
-            # Leer Excel
-            wb = openpyxl.load_workbook(excel_path)
+            # Liberar archivos del request
+            del pdf_file, excel_file
+            gc.collect()
+
+            # Leer Excel con read_only para usar menos memoria
+            wb = openpyxl.load_workbook(excel_path, read_only=True)
             ws = wb["Hoja1"] if "Hoja1" in wb.sheetnames else wb.active
             rows = []
             for row in ws.iter_rows(min_row=2, values_only=True):
@@ -49,24 +55,13 @@ def procesar():
                         'output_name': str(observacion).strip().upper()
                     })
             wb.close()
-            del wb
+            del wb, ws
             gc.collect()
 
             if not rows:
                 return jsonify({'error': 'El Excel no tiene datos validos'}), 400
 
-            # Extraer texto con pypdf (mucho mas liviano que pdfplumber)
-            reader = PdfReader(pdf_path)
-            page_texts = {}
-            for i, page in enumerate(reader.pages):
-                try:
-                    page_texts[i] = page.extract_text() or ''
-                except Exception:
-                    page_texts[i] = ''
-            gc.collect()
-
             def normalize_factura(f):
-                # Si es un numero flotante (ej: 3400.0), convertir a entero primero
                 try:
                     f_float = float(str(f).strip())
                     if f_float == int(f_float):
@@ -79,42 +74,69 @@ def procesar():
                 f = re.sub(r'/\d+$', '', f)
                 return f
 
-            def page_matches(text, factura_base):
-                return bool(re.search(re.escape(factura_base), text, re.IGNORECASE))
-
-            zip_path = os.path.join(tmpdir, 'retenciones.zip')
+            # Pre-compilar patrones de busqueda
+            facturas = []
             generados = set()
+            for row in rows:
+                output_name = row['output_name'] + '.pdf'
+                if output_name in generados:
+                    continue
+                factura_base = normalize_factura(row['factura'])
+                pattern = re.compile(re.escape(factura_base), re.IGNORECASE)
+                facturas.append({
+                    'output_name': output_name,
+                    'pattern': pattern,
+                    'pages': []
+                })
+                generados.add(output_name)
+
+            # Extraer texto pagina por pagina para no acumular todo en memoria
+            reader = PdfReader(pdf_path)
+            total_pages = len(reader.pages)
+
+            for i in range(total_pages):
+                try:
+                    text = reader.pages[i].extract_text() or ''
+                except Exception:
+                    text = ''
+
+                for factura in facturas:
+                    if factura['pattern'].search(text):
+                        factura['pages'].append(i)
+
+                del text
+                # Liberar memoria cada 50 paginas
+                if i % 50 == 0:
+                    gc.collect()
+
+            # Generar ZIP escribiendo directamente a disco
+            zip_path = os.path.join(tmpdir, 'retenciones.zip')
 
             with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zf:
-                for row in rows:
-                    factura_base = normalize_factura(row['factura'])
-                    output_name = row['output_name'] + '.pdf'
-
-                    if output_name in generados:
+                for factura in facturas:
+                    if not factura['pages']:
                         continue
 
-                    matching_pages = [
-                        idx for idx, text in page_texts.items()
-                        if page_matches(text, factura_base)
-                    ]
+                    writer = PdfWriter()
+                    for idx in sorted(factura['pages']):
+                        writer.add_page(reader.pages[idx])
 
-                    if matching_pages:
-                        writer = PdfWriter()
-                        for idx in sorted(matching_pages):
-                            writer.add_page(reader.pages[idx])
-                        pdf_out = io.BytesIO()
-                        writer.write(pdf_out)
-                        zf.writestr(output_name, pdf_out.getvalue())
-                        generados.add(output_name)
-                        pdf_out.close()
-                        del writer
-                        gc.collect()
+                    # Escribir PDF a archivo temporal, no a memoria
+                    pdf_tmp_path = os.path.join(tmpdir, 'tmp_page.pdf')
+                    with open(pdf_tmp_path, 'wb') as f:
+                        writer.write(f)
+                    del writer
+                    gc.collect()
 
-            with open(zip_path, 'rb') as f:
-                zip_data = f.read()
+                    zf.write(pdf_tmp_path, factura['output_name'])
+                    os.remove(pdf_tmp_path)
+
+            # Liberar el reader antes de enviar
+            del reader
+            gc.collect()
 
             return send_file(
-                io.BytesIO(zip_data),
+                zip_path,
                 mimetype='application/zip',
                 as_attachment=True,
                 download_name='retenciones.zip'
@@ -124,6 +146,7 @@ def procesar():
         tb = traceback.format_exc()
         print(tb)
         return jsonify({'error': str(e) or tb}), 500
+
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=8080)
