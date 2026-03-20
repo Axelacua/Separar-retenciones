@@ -280,13 +280,16 @@
                 });
 
                 if (!response.ok) {
-                    let msg = 'Error desconocido';
+                    let msg = 'Error del servidor (código ' + response.status + ')';
                     try {
-                        const data = await response.json();
-                        msg = data.error || msg;
-                    } catch (_) {
-                        msg = 'Error del servidor (código ' + response.status + ')';
-                    }
+                        const text = await response.text();
+                        try {
+                            const data = JSON.parse(text);
+                            msg = data.error || text || msg;
+                        } catch (_) {
+                            msg = text || msg;
+                        }
+                    } catch (_) {}
                     throw new Error(msg);
                 }
 
