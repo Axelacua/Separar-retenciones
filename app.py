@@ -35,7 +35,7 @@ def procesar():
 
             # Leer Excel
             wb = openpyxl.load_workbook(excel_path)
-            ws = wb.active
+            ws = wb["Hoja1"] if "Hoja1" in wb.sheetnames else wb.active
             rows = []
             for row in ws.iter_rows(min_row=2, values_only=True):
                 if len(row) < 3:
