@@ -24,6 +24,10 @@ button,.dl{font:inherit;font-weight:600;border:0;border-radius:8px;padding:11px 
 button:disabled{opacity:.45;cursor:default}
 .dl{background:var(--ok)}
 [hidden]{display:none!important}
+.aviso{background:var(--card);border:2px solid;border-radius:12px;padding:14px 18px;margin-bottom:14px}
+.aviso.bien{border-color:var(--ok)}.aviso.mal{border-color:var(--err)}
+.aviso b{display:block;font-size:17px}.aviso.bien b{color:var(--ok)}.aviso.mal b{color:var(--err)}
+.aviso ul{margin:6px 0 0;padding-left:20px}
 #status{color:var(--mut)}
 .wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:12px}
 table{width:100%;border-collapse:collapse;font-size:13px}
@@ -44,6 +48,7 @@ th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--line);verti
   <a class="dl" id="dl" hidden>Descargar ZIP</a>
   <span id="status" role="status"></span>
 </div>
+<div class="aviso" id="aviso" role="alert" hidden></div>
 <div class="wrap" id="wrap" hidden><table><thead><tr><th>Fila</th><th>Factura</th><th>Proveedor</th><th>Resultado</th><th>Detalle</th></tr></thead><tbody id="tb"></tbody></table></div>
 </main>
 <script src="vendor/pdf.min.js"></script>
@@ -51,6 +56,6 @@ th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--line);verti
 <script src="vendor/pdf-lib.min.js"></script>
 <script src="vendor/jszip.min.js"></script>
 <script src="vendor/exceljs.min.js"></script>
-<script src="app.js"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>

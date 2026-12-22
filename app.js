@@ -3,7 +3,7 @@ const files = { pdf: null, xls: null };
 let zipUrl = null;
 
 function reset() {
-  $('dl').hidden = true; $('wrap').hidden = true; $('tb').textContent = ''; $('status').textContent = '';
+  $('dl').hidden = true; $('wrap').hidden = true; $('aviso').hidden = true; $('tb').textContent = ''; $('status').textContent = '';
   if (zipUrl) { URL.revokeObjectURL(zipUrl); zipUrl = null; }
 }
 function setFile(key, drop, f) {
@@ -132,6 +132,14 @@ function addRow(row, state, detail) {
   $('tb').appendChild(tr);
 }
 
+function showResult(ok, title, lines) {
+  const box = $('aviso'), head = document.createElement('b'), list = document.createElement('ul');
+  head.textContent = title;
+  for (const line of lines) { const li = document.createElement('li'); li.textContent = line; list.appendChild(li); }
+  box.textContent = ''; box.append(head, list);
+  box.className = 'aviso ' + (ok ? 'bien' : 'mal'); box.hidden = false;
+}
+
 async function run() {
   reset();
   $('go').disabled = true;
@@ -144,7 +152,7 @@ async function run() {
     if (!pages.some(p => p.text.trim())) throw new Error('El PDF no tiene texto seleccionable (parece escaneado). Hace falta pasarle OCR antes.');
     const blocks = makeBlocks(pages);
     const src = await PDFLib.PDFDocument.load(bytes);
-    const zip = new JSZip(), done = new Set(), log = [];
+    const zip = new JSZip(), done = new Set(), log = [], used = new Set(), review = [];
     let skipped = 0;
     $('wrap').hidden = false;
     for (const row of rows) {
@@ -161,6 +169,8 @@ async function run() {
           (await out.copyPages(src, r.picked)).forEach(p => out.addPage(p));
           zip.file(name + '.pdf', await out.save());
           done.add(name);
+          r.picked.forEach(i => used.add(i));
+          if (r.notes.some(n => n.includes('NO el CUIT'))) review.push(row.n);
           state = 'OK';
           detail = [`${name}.pdf (páginas ${r.picked.map(i => i + 1).join(', ')})`, ...r.notes].join(' ');
         }
@@ -170,6 +180,15 @@ async function run() {
     }
     if (log.length) zip.file('log_errores.txt', log.join('\r\n') + '\r\n');
     const summary = `${done.size} PDF generados, ${skipped} filas salteadas, ${log.length} con error.`;
+    const unused = pages.flatMap((p, i) => used.has(i) ? [] : [i + 1]);
+    const ok = !log.length && !unused.length;
+    const lines = [];
+    if (log.length) lines.push(`${log.length} fila(s) del Excel sin match o con error: ${log.map(l => l.split(' | ')[0].replace('Fila ', '')).join(', ')}. Ver el detalle abajo.`);
+    if (unused.length) lines.push(`${unused.length} página(s) del PDF no quedaron en ningún archivo: ${unused.join(', ')}.`);
+    if (ok) lines.push('Todas las filas del Excel se encontraron y todas las páginas del PDF quedaron en algún archivo.');
+    if (skipped) lines.push(`${skipped} fila(s) salteada(s) por nombre de archivo repetido.`);
+    if (review.length) lines.push(`Revisar el CUIT de la(s) fila(s): ${review.join(', ')}.`);
+    showResult(ok, ok ? '✅ Todas las retenciones matchearon' : '⚠️ No todas las retenciones matchearon', lines);
     if (done.size) {
       $('status').textContent = 'Armando el ZIP…';
       zipUrl = URL.createObjectURL(await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' }));
