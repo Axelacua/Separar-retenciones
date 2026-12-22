@@ -1,314 +1,56 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="es">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Separador de Retenciones</title>
-    <style>
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-
-        body {
-            font-family: 'Segoe UI', sans-serif;
-            background: #1a1a1a;
-            min-height: 100vh;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 20px;
-        }
-
-        .card {
-            background: #2c2c2c;
-            border-radius: 16px;
-            box-shadow: 0 4px 24px rgba(0,0,0,0.4);
-            padding: 40px;
-            width: 100%;
-            max-width: 520px;
-        }
-
-        .logo {
-            text-align: center;
-            margin-bottom: 28px;
-        }
-
-        .logo h1 {
-            font-size: 22px;
-            color: #f0f0f0;
-            font-weight: 700;
-        }
-
-        .logo p {
-            color: #999;
-            font-size: 13px;
-            margin-top: 4px;
-        }
-
-        .divider {
-            border: none;
-            border-top: 1px solid #444;
-            margin: 0 0 28px;
-        }
-
-        .field {
-            margin-bottom: 20px;
-        }
-
-        .field label {
-            display: block;
-            font-size: 13px;
-            font-weight: 600;
-            color: #ccc;
-            margin-bottom: 8px;
-        }
-
-        .file-drop {
-            border: 2px dashed #555;
-            border-radius: 10px;
-            padding: 20px;
-            text-align: center;
-            cursor: pointer;
-            transition: all 0.2s;
-            position: relative;
-            background: #333;
-        }
-
-        .file-drop:hover, .file-drop.active {
-            border-color: #4f46e5;
-            background: #2a2a3e;
-        }
-
-        .file-drop input[type="file"] {
-            position: absolute;
-            inset: 0;
-            opacity: 0;
-            cursor: pointer;
-            width: 100%;
-            height: 100%;
-        }
-
-        .file-drop .icon {
-            font-size: 28px;
-            margin-bottom: 6px;
-        }
-
-        .file-drop .label {
-            font-size: 13px;
-            color: #aaa;
-        }
-
-        .file-drop .label span {
-            color: #7c75f0;
-            font-weight: 600;
-        }
-
-        .file-drop .filename {
-            font-size: 12px;
-            color: #7c75f0;
-            font-weight: 600;
-            margin-top: 6px;
-            display: none;
-        }
-
-        .btn {
-            width: 100%;
-            padding: 14px;
-            background: #4f46e5;
-            color: white;
-            border: none;
-            border-radius: 10px;
-            font-size: 15px;
-            font-weight: 600;
-            cursor: pointer;
-            transition: background 0.2s;
-            margin-top: 8px;
-        }
-
-        .btn:hover { background: #4338ca; }
-        .btn:disabled { background: #3a3a5c; color: #888; cursor: not-allowed; }
-
-        .status {
-            margin-top: 18px;
-            padding: 12px 16px;
-            border-radius: 8px;
-            font-size: 13px;
-            display: none;
-        }
-
-        .status.loading {
-            background: #1e2a3a;
-            color: #60a5fa;
-            display: none;
-            align-items: center;
-            gap: 10px;
-        }
-
-        .status.loading.visible {
-            display: flex;
-        }
-
-        .status.error {
-            background: #3a1a1a;
-            color: #f87171;
-            display: block;
-        }
-
-        .status.success {
-            background: #1a3a2a;
-            color: #4ade80;
-            display: block;
-        }
-
-        .spinner {
-            width: 18px;
-            height: 18px;
-            border: 2px solid #1e3a5a;
-            border-top-color: #60a5fa;
-            border-radius: 50%;
-            animation: spin 0.7s linear infinite;
-            flex-shrink: 0;
-        }
-
-        @keyframes spin { to { transform: rotate(360deg); } }
-
-        .instrucciones {
-            background: #333;
-            border-radius: 8px;
-            padding: 14px 16px;
-            margin-bottom: 24px;
-            font-size: 12px;
-            color: #aaa;
-            line-height: 1.7;
-        }
-
-        .instrucciones strong { color: #ddd; }
-    </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Separador de certificados de retención</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--fg:#1c2430;--mut:#647084;--line:#dde1e8;--acc:#1f5fbf;--ok:#1a7f4b;--warn:#9a6200;--err:#b3261e}
+@media(prefers-color-scheme:dark){:root{--bg:#11151b;--card:#1a2029;--fg:#e6e9ee;--mut:#98a3b3;--line:#2d3541;--acc:#5b93e8;--ok:#55c58a;--warn:#e0a84a;--err:#f2827a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif}
+main{max-width:920px;margin:0 auto;padding:32px 20px}
+h1{font-size:24px;margin:0 0 4px}
+p{color:var(--mut);margin:0 0 20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.drop{display:block;background:var(--card);border:2px dashed var(--line);border-radius:12px;padding:24px;text-align:center;cursor:pointer}
+.drop.over,.drop:focus-within{border-color:var(--acc)}
+.drop.full{border-style:solid;border-color:var(--ok)}
+.drop b{display:block}
+.drop span{color:var(--mut);font-size:13px;word-break:break-all}
+.drop input{position:absolute;opacity:0;width:1px;height:1px}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:18px 0}
+button,.dl{font:inherit;font-weight:600;border:0;border-radius:8px;padding:11px 20px;background:var(--acc);color:#fff;cursor:pointer;text-decoration:none}
+button:disabled{opacity:.45;cursor:default}
+.dl{background:var(--ok)}
+[hidden]{display:none!important}
+#status{color:var(--mut)}
+.wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+.OK{color:var(--ok);font-weight:600}.SALTEADO{color:var(--warn);font-weight:600}.ERROR{color:var(--err);font-weight:600}
+</style>
 </head>
 <body>
-    <div class="card">
-        <div class="logo">
-            <h1>📄 Separador de Retenciones</h1>
-        </div>
-        <hr class="divider">
-
-        <div class="instrucciones">
-            <strong>Instrucciones:</strong><br>
-            1. Subí el PDF con todas las retenciones del sistema<br>
-            2. Subí el Excel con las columnas: Nombre | Factura | Código UDP<br>
-            3. Hacé click en Procesar y se descargará el ZIP con los PDFs separados
-        </div>
-
-        <form id="form">
-            <div class="field">
-                <label>📥 PDF</label>
-                <div class="file-drop" id="drop-pdf">
-                    <input type="file" name="pdf" id="input-pdf" accept=".pdf">
-                    <div class="icon">📄</div>
-                    <div class="label">Arrastrá el archivo o <span>hacé click para seleccionar</span></div>
-                    <div class="filename" id="name-pdf"></div>
-                </div>
-            </div>
-
-            <div class="field">
-                <label>📊 Base Query</label>
-                <div class="file-drop" id="drop-excel">
-                    <input type="file" name="excel" id="input-excel" accept=".xlsx,.xls">
-                    <div class="icon">📊</div>
-                    <div class="label">Arrastrá el archivo o <span>hacé click para seleccionar</span></div>
-                    <div class="filename" id="name-excel"></div>
-                </div>
-            </div>
-
-            <button type="submit" class="btn" id="btn">⚙️ Procesar y descargar ZIP</button>
-        </form>
-
-        <div class="status loading" id="status-loading">
-            <div class="spinner"></div>
-            <span>Procesando retenciones, esperá un momento...</span>
-        </div>
-        <div class="status error" id="status-error"></div>
-        <div class="status success" id="status-success"></div>
-    </div>
-
-    <script>
-        function setupFileDrop(inputId, dropId, nameId) {
-            const input = document.getElementById(inputId);
-            const drop = document.getElementById(dropId);
-            const nameEl = document.getElementById(nameId);
-
-            input.addEventListener('change', () => {
-                if (input.files[0]) {
-                    nameEl.textContent = '✓ ' + input.files[0].name;
-                    nameEl.style.display = 'block';
-                    drop.classList.add('active');
-                }
-            });
-        }
-
-        setupFileDrop('input-pdf', 'drop-pdf', 'name-pdf');
-        setupFileDrop('input-excel', 'drop-excel', 'name-excel');
-
-        document.getElementById('form').addEventListener('submit', async (e) => {
-            e.preventDefault();
-
-            const pdf = document.getElementById('input-pdf').files[0];
-            const excel = document.getElementById('input-excel').files[0];
-
-            if (!pdf || !excel) {
-                showError('Tenés que seleccionar ambos archivos.');
-                return;
-            }
-
-            const btn = document.getElementById('btn');
-            const loading = document.getElementById('status-loading');
-            const errorEl = document.getElementById('status-error');
-            const successEl = document.getElementById('status-success');
-
-            btn.disabled = true;
-            btn.textContent = '⏳ Procesando...';
-            loading.classList.add('visible');
-            errorEl.style.display = 'none';
-            successEl.style.display = 'none';
-
-            const formData = new FormData();
-            formData.append('pdf', pdf);
-            formData.append('excel', excel);
-
-            try {
-                const response = await fetch('/procesar', {
-                    method: 'POST',
-                    body: formData
-                });
-
-                if (!response.ok) {
-                    const data = await response.json();
-                    throw new Error(data.error || 'Error desconocido');
-                }
-
-                const blob = await response.blob();
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = 'retenciones.zip';
-                a.click();
-                URL.revokeObjectURL(url);
-
-                successEl.textContent = '✓ ZIP descargado correctamente.';
-                successEl.style.display = 'block';
-
-            } catch (err) {
-                showError('Error: ' + err.message);
-            } finally {
-                btn.disabled = false;
-                btn.textContent = '⚙️ Procesar y descargar ZIP';
-                loading.classList.remove('visible');
-            }
-        });
-
-        function showError(msg) {
-            const el = document.getElementById('status-error');
-            el.textContent = '❌ ' + msg;
-            el.style.display = 'block';
-        }
-    </script>
+<main>
+<h1>Separador de certificados de retención</h1>
+<p>Subí el PDF con todos los certificados y el Excel guía. Todo se procesa en tu navegador: los archivos no se envían a ningún servidor.</p>
+<div class="grid">
+  <label class="drop" id="dPdf"><b>1. PDF de certificados</b><span>Arrastralo acá o hacé clic</span><input type="file" id="fPdf" accept=".pdf"></label>
+  <label class="drop" id="dXls"><b>2. Excel (hoja "Base")</b><span>NOMBRE · CUIT · FACTURA · OBSERVACIONES</span><input type="file" id="fXls" accept=".xlsx,.xlsm"></label>
+</div>
+<div class="row">
+  <button id="go" disabled>Generar ZIP</button>
+  <a class="dl" id="dl" hidden>Descargar ZIP</a>
+  <span id="status" role="status"></span>
+</div>
+<div class="wrap" id="wrap" hidden><table><thead><tr><th>Fila</th><th>Factura</th><th>Proveedor</th><th>Resultado</th><th>Detalle</th></tr></thead><tbody id="tb"></tbody></table></div>
+</main>
+<script src="vendor/pdf.min.js"></script>
+<script src="vendor/pdf.worker.min.js"></script>
+<script src="vendor/pdf-lib.min.js"></script>
+<script src="vendor/jszip.min.js"></script>
+<script src="vendor/exceljs.min.js"></script>
+<script src="app.js"></script>
 </body>
 </html>
