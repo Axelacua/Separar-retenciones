@@ -38,9 +38,9 @@ th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--line);verti
 <body>
 <main>
 <h1>Separador de certificados de retención</h1>
-<p>Subí el PDF con todos los certificados y el Excel guía. Todo se procesa en tu navegador: los archivos no se envían a ningún servidor.</p>
+<p>Subí uno o varios PDF con los certificados y el Excel guía. Todo se procesa en tu navegador: los archivos no se envían a ningún servidor.</p>
 <div class="grid">
-  <label class="drop" id="dPdf"><b>1. PDF de certificados</b><span>Arrastralo acá o hacé clic</span><input type="file" id="fPdf" accept=".pdf"></label>
+  <label class="drop" id="dPdf"><b>1. PDF de certificados (uno o varios)</b><span>Arrastralos acá o hacé clic</span><input type="file" id="fPdf" accept=".pdf" multiple></label>
   <label class="drop" id="dXls"><b>2. Excel (hoja "Base")</b><span>NOMBRE · CUIT · FACTURA · OBSERVACIONES</span><input type="file" id="fXls" accept=".xlsx,.xlsm"></label>
 </div>
 <div class="row">
@@ -56,6 +56,6 @@ th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--line);verti
 <script src="vendor/pdf-lib.min.js"></script>
 <script src="vendor/jszip.min.js"></script>
 <script src="vendor/exceljs.min.js"></script>
-<script src="app.js?v=2"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>
