@@ -14,7 +14,7 @@ function setFile(key, drop, list) {
   $(drop).classList.add('full');
   $(drop).querySelector('span').textContent = key === 'pdf' && picked.length > 1
     ? `${picked.length} archivos: ${picked.map(f => f.name).join(', ')}` : picked[0].name;
-  $('go').disabled = !(files.pdf.length && files.xls);
+  if (key === 'xls') loadExcel(picked[0]); else ready();
 }
 for (const [key, drop, input] of [['pdf','dPdf','fPdf'], ['xls','dXls','fXls']]) {
   $(input).onchange = e => setFile(key, drop, e.target.files);
@@ -27,57 +27,126 @@ addEventListener('drop', e => e.preventDefault());
 
 const norm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-function cellText(cell) {
-  let v = cell.value;
-  if (v && typeof v === 'object' && 'result' in v) v = v.result;
-  if (v == null) return '';
-  if (typeof v === 'object') {
-    if (v.richText) v = v.richText.map(r => r.text).join('');
-    else if (v.text != null) v = v.text.richText ? v.text.richText.map(r => r.text).join('') : v.text;
-    else return '';
-  }
-  return String(v).trim();
+// Campos que usa la página. "words" sirve para reconocer el título de la columna.
+const FIELDS = [
+  { key: 'FACTURA', label: 'Factura (obligatoria)', words: ['FACTURA', 'COMPROBANTE', 'FACT'] },
+  { key: 'NOMBRE', label: 'Proveedor', words: ['NOMBRE', 'RAZONSOCIAL', 'PROVEEDOR', 'BENEFICIARIO'] },
+  { key: 'CUIT', label: 'CUIT', words: ['CUIT', 'CUIL'] },
+  { key: 'OBSERVACIONES', label: 'Nombre del archivo', words: ['OBSERVACION', 'UDP', 'ARCHIVO'] }
+];
+const isCuit = v => /^(20|23|24|27|30|33|34)[- ]?\d{8}[- ]?\d$/.test(v.trim());
+const invoiceParts = v => isCuit(v) ? null
+  : v.match(/(?<![\d-])(\d{1,5})\s*[-\u2010-\u2015]\s*(\d{1,8})(?![\d-])/) || v.match(/(?<!\d)(\d{4,5})(\d{8})(?!\d)/);
+let book = null; // hojas del Excel cargado
+
+function cellText(c) {
+  if (!c || c.v == null || c.t === 'e') return '';
+  if (c.t === 'n') return String(c.w && !/E\+/i.test(c.w) && !c.z?.toString().includes('d') ? c.w : c.v).trim();
+  return String(c.w ?? c.v).trim();
 }
 
-// Nombres de columna aceptados (sin espacios, acentos ni signos).
-const COLUMNS = {
-  NOMBRE: ['NOMBRE', 'RAZONSOCIAL', 'PROVEEDOR'],
-  CUIT: ['CUIT'],
-  FACTURA: ['FACTURA', 'NROFACTURA', 'NUMEROFACTURA', 'COMPROBANTE'],
-  OBSERVACIONES: ['OBSERVACIONES', 'OBSERVACION', 'CODIGOUDP', 'UDP']
-};
-const REQUIRED = ['NOMBRE', 'FACTURA', 'OBSERVACIONES'];
-
-function findHeader(ws) {
-  for (let r = 1; r <= Math.min(ws.rowCount, 20); r++) {
-    const found = {}, col = {};
-    ws.getRow(r).eachCell((c, i) => found[norm(cellText(c))] ??= i);
-    for (const [key, names] of Object.entries(COLUMNS)) {
-      const hit = names.find(n => found[n]);
-      if (hit) col[key] = found[hit];
-    }
-    if (REQUIRED.every(k => col[k])) return { ws, header: r, col };
-  }
-}
-
-// Sirve cualquier hoja que tenga las columnas; si hay una "Base", tiene prioridad.
-async function readExcel(buf) {
-  const wb = new ExcelJS.Workbook();
-  try { await wb.xlsx.load(buf); }
-  catch { throw new Error('No pude abrir el Excel. Si es .xls (formato antiguo) o está protegido, guardalo como "Libro de Excel (.xlsx)" y volvé a subirlo.'); }
-  const isBase = w => w.name.trim().toLowerCase() === 'base';
-  const sheets = [...wb.worksheets].sort((a, b) => isBase(b) - isBase(a) || (a.state !== 'visible') - (b.state !== 'visible'));
-  let table;
-  for (const ws of sheets) if ((table = findHeader(ws))) break;
-  if (!table) throw new Error('Ninguna hoja del Excel tiene las columnas ' + REQUIRED.join(', ') + ' (CUIT es opcional).');
-  const { ws, header, col } = table;
+function parseSheet(name, ws) {
   const rows = [];
-  for (let r = header + 1; r <= ws.rowCount; r++) {
-    const row = { n: r };
-    Object.keys(COLUMNS).forEach(k => row[k] = col[k] ? cellText(ws.getRow(r).getCell(col[k])) : '');
-    if (Object.keys(COLUMNS).some(k => row[k])) rows.push(row);
+  if (ws['!ref']) {
+    const range = XLSX.utils.decode_range(ws['!ref']);
+    for (let r = range.s.r; r <= Math.min(range.e.r, range.s.r + 20000); r++) {
+      const cells = [];
+      for (let c = range.s.c; c <= Math.min(range.e.c, range.s.c + 100); c++) cells[c] = cellText(ws[XLSX.utils.encode_cell({ r, c })]);
+      if (cells.some(Boolean)) rows.push({ n: r + 1, cells });
+    }
   }
-  return { rows, sheet: ws.name, hasCuit: !!col.CUIT };
+  // Los títulos son la última fila "de texto" antes de la primera factura.
+  const first = rows.findIndex(row => row.cells.some(v => v && invoiceParts(v)));
+  const filled = row => row.cells.filter(Boolean).length;
+  let head = -1;
+  if (first < 0) { if (rows.length) head = 0; }
+  else for (let i = first - 1; i >= 0 && head < 0; i--) if (filled(rows[i]) > 1) head = i;
+  const data = rows.slice(head + 1);
+  const width = Math.max(0, ...rows.map(row => row.cells.length));
+  const columns = [];
+  for (let c = 0; c < width; c++) {
+    const title = head >= 0 ? rows[head].cells[c] || '' : '';
+    if (title || data.some(row => row.cells[c])) columns.push({ c, title });
+  }
+  return { name, data, columns, invoices: data.filter(row => row.cells.some(v => v && invoiceParts(v))).length };
+}
+
+function guess(sheet) {
+  const picked = {}, taken = new Set();
+  const take = (key, col) => { if (col) { picked[key] = col.c; taken.add(col.c); } };
+  const free = () => sheet.columns.filter(col => !taken.has(col.c));
+  const best = score => free().map(col => ({ col, n: score(sheet.data.slice(0, 200).map(row => row.cells[col.c] || '')) }))
+    .filter(x => x.n > 0).sort((a, b) => b.n - a.n)[0]?.col;
+  const byTitle = f => f.words.reduce((hit, w) => hit || free().find(col => norm(col.title).includes(w)), null);
+  const titled = col => FIELDS[0].words.some(w => norm(col.title).includes(w)) ? 0.5 : 0;
+  take('FACTURA', sheet.columns.map(col => ({ col, n: sheet.data.filter(row => invoiceParts(row.cells[col.c] || '')).length }))
+    .filter(x => x.n > 0).sort((a, b) => b.n + titled(b.col) - a.n - titled(a.col))[0]?.col);
+  for (const f of FIELDS) if (picked[f.key] == null) take(f.key, byTitle(f));
+  if (picked.CUIT == null) take('CUIT', best(v => v.filter(isCuit).length));
+  if (picked.NOMBRE == null) take('NOMBRE', best(v => new Set(v.filter(x => /[A-Za-z]{3}/.test(x) && !invoiceParts(x))).size));
+  return picked;
+}
+
+async function readExcel(buf) {
+  let wb;
+  try { wb = XLSX.read(new Uint8Array(buf), { type: 'array', cellNF: true }); }
+  catch { throw new Error('No pude abrir el archivo. Si tiene contraseña, quitásela y volvé a subirlo.'); }
+  const sheets = wb.SheetNames.map(n => parseSheet(n, wb.Sheets[n])).filter(s => s.data.length);
+  if (!sheets.length) throw new Error('El Excel está vacío.');
+  return sheets;
+}
+
+const sheetNow = () => book[Number($('selSheet').value)];
+
+function fillColumns() {
+  const sheet = sheetNow(), picked = guess(sheet);
+  for (const f of FIELDS) {
+    const sel = $('col' + f.key);
+    sel.textContent = '';
+    sel.add(new Option(f.key === 'FACTURA' ? '— elegí una columna —' : f.key === 'OBSERVACIONES' ? 'Armarlo con proveedor + factura' : '— no tengo —', ''));
+    for (const col of sheet.columns) {
+      const sample = sheet.data.find(row => row.cells[col.c])?.cells[col.c] || '';
+      sel.add(new Option(`${XLSX.utils.encode_col(col.c)}: ${col.title || '(sin título)'}${sample ? ` · ej. ${sample.slice(0, 30)}` : ''}`, col.c));
+    }
+    sel.value = picked[f.key] ?? '';
+  }
+  ready();
+}
+
+function ready() {
+  $('go').disabled = !(files.pdf.length && book && $('colFACTURA').value !== '');
+}
+
+async function loadExcel(file) {
+  book = null; $('mapping').hidden = true; ready();
+  try {
+    const sheets = await readExcel(await file.arrayBuffer());
+    if (files.xls !== file) return;
+    book = sheets;
+    const sel = $('selSheet');
+    sel.textContent = '';
+    book.forEach((s, i) => sel.add(new Option(s.name, i)));
+    const top = Math.max(...book.map(s => s.invoices));
+    const base = book.findIndex(s => s.name.trim().toLowerCase() === 'base' && s.invoices === top);
+    sel.value = base >= 0 ? base : book.findIndex(s => s.invoices === top);
+    $('mapping').hidden = false;
+    fillColumns();
+  } catch (e) {
+    console.error(e);
+    $('status').textContent = 'Error: ' + e.message;
+  }
+}
+
+// Filas de la hoja elegida, según las columnas seleccionadas.
+function tableRows() {
+  const col = Object.fromEntries(FIELDS.map(f => [f.key, $('col' + f.key).value]));
+  const rows = sheetNow().data.map(row => {
+    const out = { n: row.n };
+    for (const f of FIELDS) out[f.key] = col[f.key] === '' ? '' : row.cells[col[f.key]] || '';
+    return out;
+  }).filter(row => col.FACTURA !== '' && (row.FACTURA || row.NOMBRE));
+  if (col.OBSERVACIONES === '') rows.forEach(row => row.OBSERVACIONES = `${row.NOMBRE || 'RETENCION'} ${row.FACTURA}`);
+  return { rows, sheet: sheetNow().name, hasCuit: col.CUIT !== '' };
 }
 
 async function readPages(bytes, label) {
@@ -162,7 +231,7 @@ function repeated(picked, pages, blocks) {
 }
 
 function match(row, pages, blocks, sources) {
-  const m = row.FACTURA.match(/(\d{1,5})\s*[-\u2010-\u2015]\s*(\d{1,8})/);
+  const m = invoiceParts(row.FACTURA);
   if (!m) return { error: `Factura vacía o con formato inválido: "${row.FACTURA}"` };
   const re = new RegExp(`(?<![\\d-])0*${Number(m[1])}-0*${Number(m[2])}(?:/\\d+)?(?![\\d-])`);
   const cuit = row.CUIT.replace(/\D/g, ''), name = norm(row.NOMBRE);
@@ -183,7 +252,7 @@ function match(row, pages, blocks, sources) {
     const hasCuit = cuit.length === 11 && b.some(i => pages[i].cuits.has(cuit));
     const hasName = name.length > 2 && b.some(i => pages[i].name.includes(name));
     if (!hasCuit && !hasName) continue;
-    if (!hasName) notes.push('Validado por CUIT (el nombre difiere).');
+    if (!hasName && name) notes.push('Validado por CUIT (el nombre difiere).');
     else if (!hasCuit) notes.push('Coincide el nombre, pero NO el CUIT: revisar.');
     picked.push(...b);
   }
@@ -214,7 +283,7 @@ async function run() {
   $('go').disabled = true;
   try {
     $('status').textContent = 'Leyendo el Excel…';
-    const { rows, sheet, hasCuit } = await readExcel(await files.xls.arrayBuffer());
+    const { rows, sheet, hasCuit } = tableRows();
     if (!rows.length) throw new Error(`La hoja "${sheet}" no tiene filas de datos.`);
     const { pages, blocks, sources } = await loadPdfs(files.pdf);
     const zip = new JSZip(), done = new Set(), log = [], used = new Set(), review = [], twice = [];
@@ -258,7 +327,7 @@ async function run() {
     if (skipped) lines.push(`${skipped} fila(s) salteada(s) por nombre de archivo repetido.`);
     if (review.length) lines.push(`Revisar la(s) fila(s): ${review.join(', ')}.`);
     if (twice.length) lines.push(`Certificados repetidos entre PDF en la(s) fila(s): ${twice.join(', ')}.`);
-    lines.push(`Hoja leída: "${sheet}"${hasCuit ? '' : ' (sin columna CUIT: se validó por nombre)'}.`);
+    lines.push(`Hoja leída: "${sheet}"${hasCuit ? '' : ' (sin columna CUIT)'}.`);
     showResult(ok, ok ? '✅ Todas las retenciones matchearon' : '⚠️ No todas las retenciones matchearon', lines);
     if (done.size) {
       $('status').textContent = 'Armando el ZIP…';
@@ -274,3 +343,5 @@ async function run() {
   $('go').disabled = false;
 }
 $('go').onclick = run;
+$('selSheet').onchange = () => { reset(); fillColumns(); };
+for (const f of FIELDS) $('col' + f.key).onchange = () => { reset(); ready(); };

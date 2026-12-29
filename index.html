@@ -24,6 +24,10 @@ button,.dl{font:inherit;font-weight:600;border:0;border-radius:8px;padding:11px 
 button:disabled{opacity:.45;cursor:default}
 .dl{background:var(--ok)}
 [hidden]{display:none!important}
+.map{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:14px 0 0;border:1px solid var(--line);border-radius:12px;background:var(--card);padding:14px}
+.map legend{font-weight:600;padding:0 6px}
+.map label{display:block;font-size:13px;color:var(--mut);min-width:0}
+.map select{display:block;width:100%;margin-top:4px;font:inherit;padding:7px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg)}
 .aviso{background:var(--card);border:2px solid;border-radius:12px;padding:14px 18px;margin-bottom:14px}
 .aviso.bien{border-color:var(--ok)}.aviso.mal{border-color:var(--err)}
 .aviso b{display:block;font-size:17px}.aviso.bien b{color:var(--ok)}.aviso.mal b{color:var(--err)}
@@ -41,8 +45,15 @@ th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--line);verti
 <p>Subí uno o varios PDF con los certificados y el Excel guía. Todo se procesa en tu navegador: los archivos no se envían a ningún servidor.</p>
 <div class="grid">
   <label class="drop" id="dPdf"><b>1. PDF de certificados (uno o varios)</b><span>Arrastralos acá o hacé clic</span><input type="file" id="fPdf" accept=".pdf" multiple></label>
-  <label class="drop" id="dXls"><b>2. Excel (cualquier hoja)</b><span>NOMBRE · FACTURA · OBSERVACIONES · CUIT (opcional)</span><input type="file" id="fXls" accept=".xlsx,.xlsm,.xls"></label>
+  <label class="drop" id="dXls"><b>2. Excel (cualquiera)</b><span>Después elegís qué columna es cada cosa</span><input type="file" id="fXls" accept=".xlsx,.xlsm,.xls,.xlsb,.ods,.csv"></label>
 </div>
+<fieldset class="map" id="mapping" hidden><legend>Revisá las columnas de tu Excel</legend>
+  <label>Hoja<select id="selSheet"></select></label>
+  <label>Factura (obligatoria)<select id="colFACTURA"></select></label>
+  <label>Proveedor<select id="colNOMBRE"></select></label>
+  <label>CUIT<select id="colCUIT"></select></label>
+  <label>Nombre de cada archivo<select id="colOBSERVACIONES"></select></label>
+</fieldset>
 <div class="row">
   <button id="go" disabled>Generar ZIP</button>
   <a class="dl" id="dl" hidden>Descargar ZIP</a>
@@ -55,7 +66,7 @@ th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--line);verti
 <script src="vendor/pdf.worker.min.js"></script>
 <script src="vendor/pdf-lib.min.js"></script>
 <script src="vendor/jszip.min.js"></script>
-<script src="vendor/exceljs.min.js"></script>
-<script src="app.js?v=4"></script>
+<script src="vendor/xlsx.full.min.js"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>
