@@ -39,26 +39,45 @@ function cellText(cell) {
   return String(v).trim();
 }
 
+// Nombres de columna aceptados (sin espacios, acentos ni signos).
+const COLUMNS = {
+  NOMBRE: ['NOMBRE', 'RAZONSOCIAL', 'PROVEEDOR'],
+  CUIT: ['CUIT'],
+  FACTURA: ['FACTURA', 'NROFACTURA', 'NUMEROFACTURA', 'COMPROBANTE'],
+  OBSERVACIONES: ['OBSERVACIONES', 'OBSERVACION', 'CODIGOUDP', 'UDP']
+};
+const REQUIRED = ['NOMBRE', 'FACTURA', 'OBSERVACIONES'];
+
+function findHeader(ws) {
+  for (let r = 1; r <= Math.min(ws.rowCount, 20); r++) {
+    const found = {}, col = {};
+    ws.getRow(r).eachCell((c, i) => found[norm(cellText(c))] ??= i);
+    for (const [key, names] of Object.entries(COLUMNS)) {
+      const hit = names.find(n => found[n]);
+      if (hit) col[key] = found[hit];
+    }
+    if (REQUIRED.every(k => col[k])) return { ws, header: r, col };
+  }
+}
+
+// Sirve cualquier hoja que tenga las columnas; si hay una "Base", tiene prioridad.
 async function readExcel(buf) {
   const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(buf);
-  const ws = wb.worksheets.find(w => w.name.trim().toLowerCase() === 'base');
-  if (!ws) throw new Error('El Excel no tiene una hoja llamada "Base".');
-  const need = ['NOMBRE', 'CUIT', 'FACTURA', 'OBSERVACIONES'];
-  let header = 0; const col = {};
-  for (let r = 1; r <= Math.min(ws.rowCount, 20) && !header; r++) {
-    const found = {};
-    ws.getRow(r).eachCell((c, i) => found[norm(cellText(c))] = i);
-    if (need.every(n => found[n])) { header = r; need.forEach(n => col[n] = found[n]); }
-  }
-  if (!header) throw new Error('No encontré las columnas ' + need.join(', ') + ' en la hoja "Base".');
+  try { await wb.xlsx.load(buf); }
+  catch { throw new Error('No pude abrir el Excel. Si es .xls (formato antiguo) o está protegido, guardalo como "Libro de Excel (.xlsx)" y volvé a subirlo.'); }
+  const isBase = w => w.name.trim().toLowerCase() === 'base';
+  const sheets = [...wb.worksheets].sort((a, b) => isBase(b) - isBase(a) || (a.state !== 'visible') - (b.state !== 'visible'));
+  let table;
+  for (const ws of sheets) if ((table = findHeader(ws))) break;
+  if (!table) throw new Error('Ninguna hoja del Excel tiene las columnas ' + REQUIRED.join(', ') + ' (CUIT es opcional).');
+  const { ws, header, col } = table;
   const rows = [];
   for (let r = header + 1; r <= ws.rowCount; r++) {
     const row = { n: r };
-    need.forEach(k => row[k] = cellText(ws.getRow(r).getCell(col[k])));
-    if (need.some(k => row[k])) rows.push(row);
+    Object.keys(COLUMNS).forEach(k => row[k] = col[k] ? cellText(ws.getRow(r).getCell(col[k])) : '');
+    if (Object.keys(COLUMNS).some(k => row[k])) rows.push(row);
   }
-  return rows;
+  return { rows, sheet: ws.name, hasCuit: !!col.CUIT };
 }
 
 async function readPages(bytes, label) {
@@ -153,6 +172,13 @@ function match(row, pages, blocks, sources) {
     return { error: 'La factura no aparece en el PDF.' + (byCuit.length ? ` El CUIT sí figura en ${describe(byCuit, pages, sources)}: revisar el número de factura.` : ' El CUIT tampoco aparece.') };
   }
   const notes = [], picked = [];
+  if (!cuit) {
+    const named = byInvoice.filter(b => name.length > 2 && b.some(i => pages[i].name.includes(name)));
+    if (named.length) return { picked: named.flat(), notes };
+    const owners = new Set(byInvoice.map(b => [...new Set(b.flatMap(i => [...pages[i].cuits]))].sort().join()));
+    if (owners.size === 1) return { picked: byInvoice.flat(), notes: ['Sin CUIT y el nombre no coincide: se tomó solo por factura, revisar.'] };
+    return { error: `La factura figura en ${describe(byInvoice.flat(), pages, sources)}, de proveedores distintos, y sin CUIT no se puede saber cuál es.` };
+  }
   for (const b of byInvoice) {
     const hasCuit = cuit.length === 11 && b.some(i => pages[i].cuits.has(cuit));
     const hasName = name.length > 2 && b.some(i => pages[i].name.includes(name));
@@ -188,8 +214,8 @@ async function run() {
   $('go').disabled = true;
   try {
     $('status').textContent = 'Leyendo el Excel…';
-    const rows = await readExcel(await files.xls.arrayBuffer());
-    if (!rows.length) throw new Error('La hoja "Base" no tiene filas de datos.');
+    const { rows, sheet, hasCuit } = await readExcel(await files.xls.arrayBuffer());
+    if (!rows.length) throw new Error(`La hoja "${sheet}" no tiene filas de datos.`);
     const { pages, blocks, sources } = await loadPdfs(files.pdf);
     const zip = new JSZip(), done = new Set(), log = [], used = new Set(), review = [], twice = [];
     let skipped = 0;
@@ -213,7 +239,7 @@ async function run() {
           zip.file(name + '.pdf', await out.save());
           done.add(name);
           r.picked.forEach(i => used.add(i));
-          if (r.notes.some(n => n.includes('NO el CUIT'))) review.push(row.n);
+          if (r.notes.some(n => n.includes('revisar'))) review.push(row.n);
           state = 'OK';
           detail = [`${name}.pdf (${describe(r.picked, pages, sources)})`, ...r.notes].join(' ');
         }
@@ -230,8 +256,9 @@ async function run() {
     if (unused.length) lines.push(`${unused.length} página(s) del PDF no quedaron en ningún archivo: ${describe(unused, pages, sources)}.`);
     if (ok) lines.push('Todas las filas del Excel se encontraron y todas las páginas del PDF quedaron en algún archivo.');
     if (skipped) lines.push(`${skipped} fila(s) salteada(s) por nombre de archivo repetido.`);
-    if (review.length) lines.push(`Revisar el CUIT de la(s) fila(s): ${review.join(', ')}.`);
+    if (review.length) lines.push(`Revisar la(s) fila(s): ${review.join(', ')}.`);
     if (twice.length) lines.push(`Certificados repetidos entre PDF en la(s) fila(s): ${twice.join(', ')}.`);
+    lines.push(`Hoja leída: "${sheet}"${hasCuit ? '' : ' (sin columna CUIT: se validó por nombre)'}.`);
     showResult(ok, ok ? '✅ Todas las retenciones matchearon' : '⚠️ No todas las retenciones matchearon', lines);
     if (done.size) {
       $('status').textContent = 'Armando el ZIP…';
